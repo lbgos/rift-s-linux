@@ -284,7 +284,7 @@ function App() {
           <ControllerPairing/>
           <div className="sec"><h2>Cameras</h2><div className="t cam">
             <div className="h"><span>Position</span><span>State</span><span className="r">Rate</span></div>
-            {['Front left', 'Front right', 'Top', 'Left', 'Right'].map((name, i) => <div key={name}><b>{name}</b><span>{i < 2 && data.cameraExport ? data.cameraActive ? 'Active' : 'No frames' : missing}</span><span className="r">{format(i < 2 ? data.cameraRate : null, ' Hz', 1)}</span></div>)}
+            {['Front left', 'Front right'].map(name => <div key={name}><b>{name}</b><span>{data.cameraExport ? data.cameraActive ? 'Active' : 'No frames' : missing}</span><span className="r">{format(data.cameraRate, ' Hz', 1)}</span></div>)}
           </div></div>
         </div>
       </section>
