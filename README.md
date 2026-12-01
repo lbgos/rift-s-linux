@@ -146,6 +146,14 @@ QT_QPA_PLATFORM=xcb /home/<you>/.local/share/Steam/steamapps/common/SteamVR/bin/
 
 The registration service keeps that prefix.
 
+With two GPUs, connect the Rift S to the GPU your desktop renders on and pin SteamVR to it. Without the pin SteamVR can render on the other GPU and fail with `CannotDRMLeaseDisplay`. Find the vendor and device IDs with `lspci -nn | grep -Ei 'vga|3d'` (for example `[10de:2486]`) and put them in front of the launch option the same way:
+
+```
+MESA_VK_DEVICE_SELECT=10de:2486! /home/<you>/.local/share/Steam/steamapps/common/SteamVR/bin/vrmonitor.sh %command%
+```
+
+On NVIDIA, `Flip event timeout` in the kernel log when the headset turns on can mean the card has no free display head left. Drive fewer monitors from it.
+
 ## Known issues
 
 - USB or DisplayPort loss can crash SteamVR's compositor. Reconnect the headset and relaunch SteamVR manually. Recovery does not launch SteamVR automatically.
