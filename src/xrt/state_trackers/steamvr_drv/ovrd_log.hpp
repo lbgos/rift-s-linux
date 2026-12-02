@@ -30,13 +30,18 @@ static inline void
 ovrd_log_sink(const char *, int, const char *func, enum u_logging_level level,
               const char *format, va_list args, void *)
 {
-	if (level < U_LOGGING_WARN || level == U_LOGGING_RAW || !s_pLogFile) {
+	// Modules log INFO by default, so it stays out of vrserver.txt. DEBUG and TRACE only arrive when
+	// a module's level was raised on purpose, for example RIFT_S_LOG=debug.
+	if (level == U_LOGGING_INFO || level == U_LOGGING_RAW || !s_pLogFile) {
 		return;
 	}
+	const char *name = level == U_LOGGING_ERROR ? "ERROR"
+	                   : level == U_LOGGING_WARN ? "WARN"
+	                   : level == U_LOGGING_DEBUG ? "DEBUG"
+	                                              : "TRACE";
 	char message[1024], line[1152];
 	vsnprintf(message, sizeof(message), format, args);
-	snprintf(line, sizeof(line), "%s [%s] %s", level == U_LOGGING_ERROR ? "ERROR" : "WARN",
-	         func ? func : "monado", message);
+	snprintf(line, sizeof(line), "%s [%s] %s", name, func ? func : "monado", message);
 	s_pLogFile->Log(line);
 }
 
