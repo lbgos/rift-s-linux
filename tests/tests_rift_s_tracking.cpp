@@ -187,12 +187,15 @@ TEST_CASE("Rift S optical yaw preserves gravity alignment while tilted")
 	CHECK(after.z == Catch::Approx(before.z).margin(1e-6));
 }
 
-TEST_CASE("Rift S optical yaw applies small corrections and ignores the deadband")
+TEST_CASE("Rift S optical yaw takes ten percent of small errors and ignores the deadband")
 {
 	const xrt_vec3 axis = {0, 1, 0};
 	xrt_quat imu = {0, 0, 0, 1}, optical;
 	math_quat_from_angle_vector(DEG_TO_RAD(2), &axis, &optical);
-	CHECK(rift_s_apply_optical_yaw(&imu, &optical) == Catch::Approx(DEG_TO_RAD(2)));
+	CHECK(rift_s_apply_optical_yaw(&imu, &optical) == Catch::Approx(DEG_TO_RAD(0.2f)));
+	CHECK(rift_s_apply_optical_yaw(&imu, &optical) == Catch::Approx(DEG_TO_RAD(0.18f)));
+	math_quat_from_angle_vector(DEG_TO_RAD(0.2f), &axis, &optical);
+	imu = {0, 0, 0, 1};
 	CHECK(rift_s_apply_optical_yaw(&imu, &optical) == 0);
 }
 

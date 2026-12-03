@@ -361,9 +361,9 @@ rift_s_apply_optical_yaw(struct xrt_quat *imu_orientation, const struct xrt_quat
 	if (fabsf(yaw) <= DEG_TO_RAD(0.25f)) {
 		return 0;
 	}
-	if (fabsf(yaw) > DEG_TO_RAD(5.0f)) {
-		yaw *= 0.10f;
-	}
+	// Optical fits arrive at 30 Hz with a few tenths of a degree of noise. Taking a tenth of each
+	// error averages that noise over about ten fits; gyro drift is far slower than that.
+	yaw *= 0.10f;
 	struct xrt_quat correction = {0, sinf(yaw / 2), 0, cosf(yaw / 2)};
 	math_quat_rotate(&correction, imu_orientation, imu_orientation);
 	math_quat_normalize(imu_orientation);
