@@ -1075,8 +1075,11 @@ constellation_constrained_gravity_two_point(const xrt_vec3 points[2],
 	/* Relative to the model baseline: below this the pair does not observe heading. */
 	const double eps = 1e-6 * d.norm();
 	if (amplitude < eps) {
-		/* Never turn an arbitrary heading into tracked orientation. */
-		set_status(status, std::abs(C) < eps ? CONSTELLATION_SOLVER_UNRESOLVED_YAW : CONSTELLATION_SOLVER_NO_ROOT);
+		/* Never turn an arbitrary heading into tracked orientation. The bearing plane comes from
+		 * float rays, so its normal carries more error than eps; 1e-4 rad still separates a
+		 * baseline lying in that plane from one that misses it. */
+		set_status(status, std::abs(C) < 1e-4 * d.norm() ? CONSTELLATION_SOLVER_UNRESOLVED_YAW
+		                                                 : CONSTELLATION_SOLVER_NO_ROOT);
 		return 0;
 	}
 	if (std::abs(C) > amplitude * (1 + 1e-12)) {
