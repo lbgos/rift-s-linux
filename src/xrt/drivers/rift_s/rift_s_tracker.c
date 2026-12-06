@@ -25,6 +25,7 @@
 
 #include "math/m_api.h"
 #include "math/m_clock_tracking.h"
+#include "math/m_predict.h"
 #include "math/m_space.h"
 #include "math/m_vec3.h"
 
@@ -97,11 +98,41 @@ slam_health_log_locked(struct rift_s_tracker *t, timepoint_ns now_ns)
 	}
 	RIFT_S_WARN("Head tracking health over %.0f s: camera_hz=%.1f max_camera_gap_ms=%.1f slam_hz=%.1f "
 	            "max_sample_age_ms=%.1f features %s held_s=%.1f feature_losses=%u slam_restarts=%u "
-	            "max_head_speed_dps=%.0f guard=%d",
+	            "max_head_speed_dps=%.0f pose_snaps=%u max_snap_deg=%.2f max_snap_mm=%.1f guard=%d",
 	            seconds, h->frames / seconds, h->max_frame_gap_ns / 1e6, h->poses / seconds,
 	            h->max_sample_age_ms, features, h->held_ns / 1e9, h->feature_losses, h->restarts,
-	            h->max_head_speed_dps, t->slam_guard.state);
+	            h->max_head_speed_dps, h->snaps, h->max_snap_deg, h->max_snap_mm, t->slam_guard.state);
 	slam_health_reset_locked(t, now_ns);
+}
+
+void
+rift_s_slam_health_track_snap(struct rift_s_slam_health *h, const struct xrt_space_relation *rel, timepoint_ns at_ns)
+{
+	const enum xrt_space_relation_flags tracked =
+	    XRT_SPACE_RELATION_ORIENTATION_TRACKED_BIT | XRT_SPACE_RELATION_POSITION_TRACKED_BIT;
+	if ((rel->relation_flags & tracked) != tracked) {
+		h->last_pose_ns = 0;
+		return;
+	}
+	if (h->last_pose_ns != 0 && at_ns < h->last_pose_ns) {
+		return;
+	}
+	timepoint_ns dt_ns = at_ns - h->last_pose_ns;
+	if (h->last_pose_ns != 0 && dt_ns <= 20 * U_TIME_1MS_IN_NS) {
+		struct xrt_space_relation predicted;
+		m_predict_relation(&h->last_pose, dt_ns / 1e9, &predicted);
+		struct xrt_quat inverse, delta;
+		math_quat_invert(&predicted.pose.orientation, &inverse);
+		math_quat_rotate(&rel->pose.orientation, &inverse, &delta);
+		float axis = sqrtf(delta.x * delta.x + delta.y * delta.y + delta.z * delta.z);
+		float deg = (float)RAD_TO_DEG(2 * atan2f(axis, fabsf(delta.w)));
+		float mm = m_vec3_len(m_vec3_sub(rel->pose.position, predicted.pose.position)) * 1000;
+		h->max_snap_deg = fmaxf(h->max_snap_deg, deg);
+		h->max_snap_mm = fmaxf(h->max_snap_mm, mm);
+		h->snaps += deg > 0.5f || mm > 5.0f;
+	}
+	h->last_pose = *rel;
+	h->last_pose_ns = at_ns;
 }
 
 #ifdef XRT_FEATURE_SLAM
@@ -1448,6 +1479,7 @@ rift_s_tracker_get_tracked_pose(struct rift_s_tracker *t,
 			}
 			h->max_head_speed_dps = fmaxf(h->max_head_speed_dps, m_vec3_len(t->fusion.last_angular_velocity) *
 			                                                         (float)(180.0 / M_PI));
+			rift_s_slam_health_track_snap(h, &imu_relation, (timepoint_ns)at_timestamp_ns);
 			if (pose_log_now - h->start_ns >= RIFT_S_SLAM_HEALTH_PERIOD_NS) slam_health_log_locked(t, pose_log_now);
 		}
 		h->last_query_ns = pose_log_now;

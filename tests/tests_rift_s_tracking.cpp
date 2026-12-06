@@ -167,6 +167,36 @@ TEST_CASE("Rift S optical yaw takes ten percent of the shortest world yaw")
 	}
 }
 
+TEST_CASE("Rift S head health counts pose snaps against the predicted pose")
+{
+	rift_s_slam_health h{};
+	const xrt_vec3 yaw_axis = {0, 1, 0};
+	xrt_space_relation rel{};
+	rel.relation_flags = (xrt_space_relation_flags)(
+	    XRT_SPACE_RELATION_ORIENTATION_VALID_BIT | XRT_SPACE_RELATION_ORIENTATION_TRACKED_BIT |
+	    XRT_SPACE_RELATION_POSITION_VALID_BIT | XRT_SPACE_RELATION_POSITION_TRACKED_BIT |
+	    XRT_SPACE_RELATION_ANGULAR_VELOCITY_VALID_BIT);
+	rel.pose = XRT_POSE_IDENTITY;
+	rel.angular_velocity = {0, DEG_TO_RAD(200.f), 0};
+	// Turning at 200 deg/s, 1 ms apart: each pose is where the previous one predicted.
+	for (int i = 0; i < 10; i++) {
+		math_quat_from_angle_vector(DEG_TO_RAD(0.2f * i), &yaw_axis, &rel.pose.orientation);
+		rift_s_slam_health_track_snap(&h, &rel, 1000000000LL + i * 1000000LL);
+	}
+	CHECK(h.snaps == 0);
+	CHECK(h.max_snap_deg < 0.01f);
+	// A query older than the newest pose neither counts nor moves the reference.
+	xrt_space_relation old = rel;
+	math_quat_from_angle_vector(DEG_TO_RAD(-30.f), &yaw_axis, &old.pose.orientation);
+	rift_s_slam_health_track_snap(&h, &old, 1000000000LL);
+	CHECK(h.snaps == 0);
+	// The next pose lands 1 degree behind the prediction.
+	math_quat_from_angle_vector(DEG_TO_RAD(0.2f * 10 - 1.f), &yaw_axis, &rel.pose.orientation);
+	rift_s_slam_health_track_snap(&h, &rel, 1000000000LL + 10 * 1000000LL);
+	CHECK(h.snaps == 1);
+	CHECK(h.max_snap_deg == Catch::Approx(1.f).margin(0.01f));
+}
+
 TEST_CASE("Rift S optical yaw preserves gravity alignment while tilted")
 {
 	const xrt_vec3 tilt_axis = {1, 0, 0};

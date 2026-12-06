@@ -79,6 +79,12 @@ struct rift_s_slam_health
 	uint32_t restarts;
 	uint32_t feature_losses;
 	float max_head_speed_dps;
+	//! Tracked head pose of the newest query, and its jumps away from the pose its velocities predicted.
+	struct xrt_space_relation last_pose;
+	timepoint_ns last_pose_ns;
+	float max_snap_deg;
+	float max_snap_mm;
+	uint32_t snaps;
 };
 
 struct rift_s_tracker
@@ -261,6 +267,11 @@ void
 rift_s_tracker_set_standby(struct rift_s_tracker *t, bool standby);
 void
 rift_s_tracker_destroy(struct rift_s_tracker *t);
+
+//! Count jumps of the published head pose from what the previous query's velocities predicted.
+//! Older queries, such as controller fits at camera capture time, are ignored.
+void
+rift_s_slam_health_track_snap(struct rift_s_slam_health *h, const struct xrt_space_relation *rel, timepoint_ns at_ns);
 void
 rift_s_tracker_add_debug_ui(struct rift_s_tracker *t, void *root);
 
