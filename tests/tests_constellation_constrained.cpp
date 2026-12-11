@@ -201,7 +201,7 @@ struct Scene
 };
 } // namespace
 
-TEST_CASE("A held HMD cannot turn accurate camera pixels into false controller fixes")
+TEST_CASE("An HMD pose without tracked orientation cannot turn accurate camera pixels into false controller fixes")
 {
 	for (bool right : {false, true}) {
 		Scene s;
@@ -236,11 +236,14 @@ TEST_CASE("A held HMD cannot turn accurate camera pixels into false controller f
 		xrt_space_relation held = XRT_SPACE_RELATION_ZERO;
 		held.pose = delta;
 		held.relation_flags = static_cast<xrt_space_relation_flags>(XRT_SPACE_RELATION_POSITION_VALID_BIT |
-		                      XRT_SPACE_RELATION_ORIENTATION_VALID_BIT | XRT_SPACE_RELATION_ORIENTATION_TRACKED_BIT);
+		                      XRT_SPACE_RELATION_POSITION_TRACKED_BIT | XRT_SPACE_RELATION_ORIENTATION_VALID_BIT);
 		CHECK_FALSE(constellation_tracking_sample_set_hmd_pose(&sample, XRT_SUCCESS, &held));
 		CHECK_FALSE(sample.have_hmd_pose);
-		held.relation_flags = static_cast<xrt_space_relation_flags>(held.relation_flags |
-		                      XRT_SPACE_RELATION_POSITION_TRACKED_BIT);
+		// A position hold keeps orientation tracked, so its exposures are still solved.
+		held.relation_flags = static_cast<xrt_space_relation_flags>(XRT_SPACE_RELATION_POSITION_VALID_BIT |
+		                      XRT_SPACE_RELATION_ORIENTATION_VALID_BIT | XRT_SPACE_RELATION_ORIENTATION_TRACKED_BIT);
+		CHECK(constellation_tracking_sample_set_hmd_pose(&sample, XRT_SUCCESS, &held));
+		CHECK(sample.have_hmd_pose);
 		CHECK_FALSE(constellation_tracking_sample_set_hmd_pose(&sample, XRT_ERROR_POSE_NOT_ACTIVE, &held));
 		held.pose = XRT_POSE_IDENTITY;
 		CHECK(constellation_tracking_sample_set_hmd_pose(&sample, XRT_SUCCESS, &held));

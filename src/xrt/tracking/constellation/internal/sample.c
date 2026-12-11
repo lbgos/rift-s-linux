@@ -27,9 +27,11 @@ constellation_tracking_sample_set_hmd_pose(struct constellation_tracking_sample 
                                            const struct xrt_space_relation *relation)
 {
 	sample->have_hmd_pose = false;
-	const enum xrt_space_relation_flags required =
-	    XRT_SPACE_RELATION_POSITION_VALID_BIT | XRT_SPACE_RELATION_POSITION_TRACKED_BIT |
-	    XRT_SPACE_RELATION_ORIENTATION_VALID_BIT | XRT_SPACE_RELATION_ORIENTATION_TRACKED_BIT;
+	// A head position hold keeps orientation tracked. Fixes solved against the held position stay
+	// consistent with the displayed head; a stale orientation would rotate them into a wrong pose.
+	const enum xrt_space_relation_flags required = XRT_SPACE_RELATION_POSITION_VALID_BIT |
+	                                               XRT_SPACE_RELATION_ORIENTATION_VALID_BIT |
+	                                               XRT_SPACE_RELATION_ORIENTATION_TRACKED_BIT;
 	if (result != XRT_SUCCESS || (relation->relation_flags & required) != required)
 		return false;
 	const struct xrt_pose *p = &relation->pose;
