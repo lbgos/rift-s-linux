@@ -155,6 +155,11 @@ int
 rift_s_parse_imu_calibration(char *json, struct rift_s_imu_calibration *c);
 int
 rift_s_parse_camera_calibration_block(char *json, struct rift_s_camera_calibration_block *c);
+/* Rotate cameras by user corrections, "<index>:<x>,<y>,<z>[;...]": a SLAM camera index (cam0-cam4 in
+ * the logs) and an axis-angle rotation in degrees in that camera's own frame. Returns the number of
+ * rotated cameras, or -1 with the calibration unchanged when the text is malformed. */
+int
+rift_s_rotate_camera_calibration(struct rift_s_camera_calibration_block *c, const char *spec);
 int
 rift_s_controller_parse_imu_calibration(char *json, struct rift_s_controller_imu_calibration *c);
 /* Derive an effective gyro calibration from the unchanged factory values.

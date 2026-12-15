@@ -20,6 +20,7 @@
 #include <stdio.h>
 #include <math.h>
 
+#include "math/m_api.h"
 #include "util/u_json.h"
 #include "util/u_misc.h"
 
@@ -507,4 +508,41 @@ rift_s_controller_free_imu_calibration(struct rift_s_controller_imu_calibration 
 		free(c->leds);
 		c->leds = NULL;
 	}
+}
+
+int
+rift_s_rotate_camera_calibration(struct rift_s_camera_calibration_block *c, const char *spec)
+{
+	struct rift_s_camera_calibration_block rotated = *c;
+	int count = 0;
+	const char *p = spec;
+	while (*p != '\0') {
+		int index, used = 0;
+		double deg[3];
+		if (sscanf(p, " %d : %lf , %lf , %lf %n", &index, &deg[0], &deg[1], &deg[2], &used) != 4 || used == 0 ||
+		    index < 0 || index >= RIFT_S_CAMERA_COUNT)
+			return -1;
+		p += used;
+		if (*p == ';')
+			p++;
+		else if (*p != '\0')
+			return -1;
+
+		struct xrt_vec3 axis = {(float)(deg[0] * M_PI / 180), (float)(deg[1] * M_PI / 180),
+		                        (float)(deg[2] * M_PI / 180)};
+		float angle = sqrtf(axis.x * axis.x + axis.y * axis.y + axis.z * axis.z);
+		struct xrt_pose correction = XRT_POSE_IDENTITY;
+		if (angle > 0) {
+			axis = (struct xrt_vec3){axis.x / angle, axis.y / angle, axis.z / angle};
+			math_quat_from_angle_vector(angle, &axis, &correction.orientation);
+		}
+		struct xrt_matrix_4x4 *device_from_camera = &rotated.cameras[CAM_IDX_TO_ID[index]].device_from_camera;
+		struct xrt_pose pose, corrected;
+		math_pose_from_isometry(device_from_camera, &pose);
+		math_pose_transform(&pose, &correction, &corrected);
+		math_matrix_4x4_isometry_from_pose(&corrected, device_from_camera);
+		count++;
+	}
+	*c = rotated;
+	return count;
 }

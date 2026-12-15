@@ -428,3 +428,32 @@ TEST_CASE("Rift S haptics stop the applied identity before replacing it")
 	CHECK(id == 3);
 	CHECK(amplitude == 102);
 }
+
+TEST_CASE("Rift S camera rotation correction turns the camera in its own frame and rejects malformed text")
+{
+	rift_s_camera_calibration_block block{};
+	for (auto &cam : block.cameras) {
+		for (int i = 0; i < 16; i++)
+			cam.device_from_camera.v[i] = (i % 5 == 0) ? 1.0f : 0.0f;
+		cam.device_from_camera.v[12] = 0.05f;
+	}
+	const rift_s_camera_calibration_block factory = block;
+
+	REQUIRE(rift_s_rotate_camera_calibration(&block, "1:0,0,90") == 1);
+	const float *m = block.cameras[CAM_IDX_TO_ID[1]].device_from_camera.v;
+	// Column-major: the camera x axis now points along device y; the position stays.
+	CHECK(m[0] == Catch::Approx(0).margin(1e-6));
+	CHECK(m[1] == Catch::Approx(1).margin(1e-6));
+	CHECK(m[4] == Catch::Approx(-1).margin(1e-6));
+	CHECK(m[12] == Catch::Approx(0.05f));
+	CHECK(std::memcmp(&block.cameras[CAM_IDX_TO_ID[0]], &factory.cameras[CAM_IDX_TO_ID[0]],
+	                  sizeof(rift_s_camera_calibration)) == 0);
+
+	block = factory;
+	CHECK(rift_s_rotate_camera_calibration(&block, "0:0.1,0,0; 1:0.2,-0.4,0") == 2);
+	for (const char *bad : {"5:0,0,1", "1:0,0", "1:0,0,1;x", "1 0,0,1", "1:0,0,1 2:0,0,1"}) {
+		block = factory;
+		CHECK(rift_s_rotate_camera_calibration(&block, bad) == -1);
+		CHECK(std::memcmp(&block, &factory, sizeof(block)) == 0);
+	}
+}

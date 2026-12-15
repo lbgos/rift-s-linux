@@ -56,6 +56,7 @@
 #include "rift_s_usb.h"
 
 DEBUG_GET_ONCE_BOOL_OPTION(steamvr_bench, "MONADO_STEAMVR_BENCH", false)
+DEBUG_GET_ONCE_OPTION(rift_s_camera_rotation_deg, "RIFT_S_CAMERA_ROTATION_DEG", NULL)
 
 static void
 stop_haptics(struct rift_s_system *sys);
@@ -153,6 +154,15 @@ read_hmd_config(struct os_hid_device *hid_hmd, struct rift_s_hmd_config *config)
 	if (ret < 0) {
 		RIFT_S_ERROR("Failed to read HMD camera calibration block");
 		return ret;
+	}
+
+	const char *rotation = debug_get_option_rift_s_camera_rotation_deg();
+	if (rotation != NULL) {
+		int rotated = rift_s_rotate_camera_calibration(&config->camera_calibration, rotation);
+		if (rotated < 0)
+			RIFT_S_ERROR("Ignoring malformed RIFT_S_CAMERA_ROTATION_DEG=\"%s\"", rotation);
+		else
+			RIFT_S_INFO("Camera calibration rotated by RIFT_S_CAMERA_ROTATION_DEG=\"%s\"", rotation);
 	}
 
 	/* Optional and informational: the optics use the Oculus runtime lens centres, not these */
