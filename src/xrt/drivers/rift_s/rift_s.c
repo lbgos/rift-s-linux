@@ -162,7 +162,7 @@ read_hmd_config(struct os_hid_device *hid_hmd, struct rift_s_hmd_config *config)
 		if (rotated < 0)
 			RIFT_S_ERROR("Ignoring malformed RIFT_S_CAMERA_ROTATION_DEG=\"%s\"", rotation);
 		else
-			RIFT_S_INFO("Camera calibration rotated by RIFT_S_CAMERA_ROTATION_DEG=\"%s\"", rotation);
+			RIFT_S_WARN("Camera calibration rotated by RIFT_S_CAMERA_ROTATION_DEG=\"%s\"", rotation);
 	}
 
 	/* Optional and informational: the optics use the Oculus runtime lens centres, not these */
