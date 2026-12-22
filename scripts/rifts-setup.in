@@ -130,7 +130,8 @@ def register(home, registry_path, uninstall=False):
             pathreg(tool, 'setlog', str(root / 'logs'))
         pathreg(tool, 'adddriver', str(DRIVER))
     # A home install drops the option a former system-wide install may have set.
-    return True, roots, libraries, host_launch(roots, runtime, uninstall=home in DRIVER.parents)
+    notice = host_launch(roots, runtime, uninstall=home in DRIVER.parents)
+    return True, roots, libraries, notice or disabled_layer_notice(roots)
 
 
 def vdf_tokens(text):
@@ -225,6 +226,15 @@ def with_launch_options(text, value):
     return text[:at] + f'{pad}"LaunchOptions"\t\t{vdf_quote(value)}\n' + text[at:]
 
 
+def steamvr_launch_options(text):
+    block, _ = vdf_block(vdf_tokens(text), close=len(text))
+    for key in LAUNCH_PATH:
+        block = next((v for k, v in block['items'] if k.lower() == key.lower() and isinstance(v, dict)), None)
+        if block is None:
+            return ''
+    return next((v[3] for k, v in block['items'] if k.lower() == 'launchoptions' and isinstance(v, tuple)), '')
+
+
 def user_process(name):
     # Only comm and ownership, never process arguments or environments.
     for entry in Path('/proc').iterdir():
@@ -238,6 +248,23 @@ def user_process(name):
     return None
 
 
+def localconfigs(roots):
+    return sorted({path.resolve() for root in roots for path in root.glob('userdata/*/config/localconfig.vdf')})
+
+
+def disabled_layer_notice(roots):
+    for config in localconfigs(roots):
+        try:
+            options = steamvr_launch_options(config.read_text())
+        except (OSError, ValueError):
+            continue
+        # The Vulkan loader disables the layer when the variable is set, whatever its value.
+        if 'MONADO_DISABLE_ROOMSETUP_COMPAT=' in options:
+            return ('SteamVR launch options set MONADO_DISABLE_ROOMSETUP_COMPAT, which hides the floor grid '
+                    'in Room Setup. Remove it from the launch options.')
+    return None
+
+
 def host_launch(roots, runtime, uninstall=False):
     """Set (or on uninstall remove) the SteamVR launch option that keeps SteamVR on the host.
     Steam rewrites localconfig.vdf on exit, so it is edited only while Steam is closed.
@@ -245,7 +272,7 @@ def host_launch(roots, runtime, uninstall=False):
     command = str(runtime) + LAUNCH_SUFFIX
     if any(c.isspace() for c in str(runtime)):
         command = vdf_quote(str(runtime) + LAUNCH_SUFFIX[:-len(' %command%')]) + ' %command%'
-    configs = sorted({path.resolve() for root in roots for path in root.glob('userdata/*/config/localconfig.vdf')})
+    configs = localconfigs(roots)
     if user_process('steam'):
         if uninstall:
             # A leftover vrmonitor.sh option still starts SteamVR normally.

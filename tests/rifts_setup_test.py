@@ -72,6 +72,16 @@ class LaunchOptions(unittest.TestCase):
         finally:
             setup.user_process = user_process
 
+    def test_notice_when_option_disables_room_setup_layer(self):
+        with tempfile.TemporaryDirectory() as root:
+            path = Path(root) / 'userdata/1/config/localconfig.vdf'
+            path.parent.mkdir(parents=True)
+            for value, notice in [('MONADO_DISABLE_ROOMSETUP_COMPAT=1 ' + OURS, True), (OURS, False), ('', False)]:
+                path.write_text(config(['"LaunchOptions"\t\t"' + value + '"']))
+                self.assertEqual(setup.disabled_layer_notice([Path(root)]) is not None, notice)
+            path.write_text('"UserLocalConfigStore"\n{\n}\n')
+            self.assertIsNone(setup.disabled_layer_notice([Path(root)]))
+
     def test_updates_quoted_option(self):
         old = config(['"LaunchOptions"\t\t"\\"/my games/SteamVR/bin/vrmonitor.sh\\" %command%"'])
         self.assertEqual(launch_options(setup.with_launch_options(old, OURS)), OURS)
