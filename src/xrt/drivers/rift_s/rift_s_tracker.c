@@ -1639,6 +1639,9 @@ world_read_command(struct rift_s_tracker *t)
 		rift_s_world_anchor_clear(t->world_anchor);
 		os_mutex_lock(&t->mutex);
 		t->world_setup = true;
+		// A failed save reports save_failed, which keeps SteamVR out of the room universe.
+		// The next setup needs that universe to draw its boundary in.
+		t->world_storage_failed = false;
 		t->slam_guard.room_continuous = false;
 		t->world_alignment_changed = false;
 		t->slam_guard.boundary_confirmed = false;

@@ -1333,8 +1333,10 @@ rift_s_world_anchor_save(rift_s_world_anchor *a)
 			return false;
 	}
 	uint64_t committed_boundary;
-	if (!boundary_hash(a->config, committed_boundary))
+	if (!boundary_hash(a->config, committed_boundary)) {
+		U_LOG_W("World map save rejected: SteamVR has no complete boundary for the room universe");
 		return false;
+	}
 	if (a->boundary_bound && a->bound_boundary != committed_boundary) {
 		U_LOG_W("World map save rejected: standing frame or boundary changed without room setup");
 		return false;

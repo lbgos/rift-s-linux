@@ -599,6 +599,8 @@ int main(int argc, char **argv)
 					world_cancel_deadline = {};
 					world_command("begin");
 				}
+				// Setup reopened within the cancel delay continues; a late cancel would end it mid-drawing.
+				if (next != 0) world_cancel_deadline = {};
 				if (next == 0 && world_setup)
 					world_cancel_deadline = std::chrono::steady_clock::now() + std::chrono::seconds(2);
 				step = next;
@@ -669,7 +671,7 @@ int main(int argc, char **argv)
 		auto status = world_status();
 		std::string warning;
 		if (status == "save_failed")
-			warning = "Visual boundary map could not be saved. Check Monado config write access before restarting VR.";
+			warning = "The room could not be saved. Run Room Setup again. If it keeps failing, check write access to the Monado config directory.";
 		else if (status == "unanchored")
 			warning = "Guardian not found: no usable saved room map. Run Room Setup to anchor the boundary.";
 		else if (status == "relocalizing")
