@@ -265,3 +265,42 @@ TEST_CASE("Replacement fixes confirm throughout the Constellation capture cadenc
 		}
 	}
 }
+
+// Aiming next to the headset hides the ring for a second or two. The estimate drifts meanwhile, and
+// the sparse fixes that follow show where the hand really is.
+TEST_CASE("Rift S position filter takes a fix its coasting drift explains and still holds an implausible one")
+{
+	const xrt_vec3 zero = {}, drift = {0.25f, 0, 0}, here = {-0.35f, 1.59f, 0.12f};
+	auto coast = [&](unsigned fixes, timepoint_ns gap, timepoint_ns &t) {
+		auto f = make_filter();
+		t = MS;
+		for (unsigned i = 0; i < fixes; ++i) {
+			for (int k = 0; k < 16; ++k, t += IMU_STEP)
+				rift_s_position_filter_imu(f.get(), t, &zero);
+			rift_s_position_filter_fix(f.get(), t - IMU_STEP, &here, &OPTICAL_VARIANCE, 0.15f);
+		}
+		for (timepoint_ns end = t + gap; t < end; t += IMU_STEP)
+			rift_s_position_filter_imu(f.get(), t, &drift);
+		return f;
+	};
+	timepoint_ns t;
+	auto f = coast(60, 1700 * MS, t);
+	REQUIRE(std::abs(position_at(*f, t).x - here.x) > 0.15f);
+	CHECK(rift_s_position_filter_fix(f.get(), t - IMU_STEP, &here, &OPTICAL_VARIANCE, 0.15f) ==
+	      RIFT_S_POSITION_FIX_UPDATED);
+	CHECK(position_at(*f, t).x == Catch::Approx(here.x).margin(0.01));
+	CHECK(f->track_updates == 61);
+	// A fit across the room is no drift.
+	f = coast(60, 1700 * MS, t);
+	const xrt_vec3 wrong = {here.x + 2.5f, here.y, here.z};
+	CHECK(rift_s_position_filter_fix(f.get(), t - IMU_STEP, &wrong, &OPTICAL_VARIANCE, 0.15f) ==
+	      RIFT_S_POSITION_FIX_PENDING);
+	// Without a gap, or on a track that never settled, disagreement needs confirmation.
+	const xrt_vec3 beside = {here.x + 0.2f, here.y, here.z};
+	f = coast(60, 100 * MS, t);
+	CHECK(rift_s_position_filter_fix(f.get(), t - IMU_STEP, &beside, &OPTICAL_VARIANCE, 0.15f) ==
+	      RIFT_S_POSITION_FIX_PENDING);
+	f = coast(2, 600 * MS, t);
+	CHECK(rift_s_position_filter_fix(f.get(), t - IMU_STEP, &beside, &OPTICAL_VARIANCE, 0.15f) ==
+	      RIFT_S_POSITION_FIX_PENDING);
+}

@@ -17,6 +17,8 @@
 
 #define INITIAL_VELOCITY_VARIANCE (0.5 * 0.5)
 #define INITIAL_BIAS_VARIANCE (0.5 * 0.5)
+//! Three-axis chi-square bound of an innovation the coasting uncertainty explains, 99 %.
+#define COAST_INNOVATION_CHI2 11.345
 //! Longest single integration step; larger gaps are dropped radio packets.
 #define MAX_STEP_S 0.05
 
@@ -170,6 +172,30 @@ confirm_candidate(struct rift_s_position_filter *f,
 	return f->candidate_count >= RIFT_S_POSITION_FILTER_CONFIRM_FIXES;
 }
 
+/* While coasting without optical fixes, the estimate drifts by its own predicted uncertainty. A fix
+ * within that drift corrects the estimate; holding it as a wrong fit would keep the drifted one.
+ * Constellation has confirmed the track again after such a gap. The covariance of a track
+ * that never settled says nothing about a wrong first fix, so it still needs confirmation. */
+static bool
+explained_by_coasting(const struct rift_s_position_filter *f,
+                      const struct rift_s_position_filter_state *s,
+                      timepoint_ns capture,
+                      const struct xrt_vec3 *innovation,
+                      const struct xrt_vec3 *variance)
+{
+	if (f->track_updates < RIFT_S_POSITION_FILTER_SETTLED_FIXES ||
+	    capture - f->last_fix_ns <= T_CONSTELLATION_TRACK_MAX_GAP_NS) {
+		return false;
+	}
+	const double d[3] = {innovation->x, innovation->y, innovation->z};
+	const double r[3] = {variance->x, variance->y, variance->z};
+	double chi2 = 0;
+	for (int axis = 0; axis < 3; axis++) {
+		chi2 += d[axis] * d[axis] / (s->P[axis][0][0] + r[axis]);
+	}
+	return chi2 <= COAST_INNOVATION_CHI2;
+}
+
 static enum rift_s_position_fix_result
 position_filter_fix(struct rift_s_position_filter *f,
                            timepoint_ns capture,
@@ -204,7 +230,8 @@ position_filter_fix(struct rift_s_position_filter *f,
 		                              (float)(position->z - s.x[2][0])};
 		float distance =
 		    sqrtf(innovation.x * innovation.x + innovation.y * innovation.y + innovation.z * innovation.z);
-		if (!(distance <= reset_distance_m)) {
+		if (!(distance <= reset_distance_m) &&
+		    !explained_by_coasting(f, &s, capture, &innovation, variance)) {
 			f->gated++;
 			reset = true;
 		} else {

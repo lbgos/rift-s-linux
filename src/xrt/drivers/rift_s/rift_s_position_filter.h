@@ -32,6 +32,8 @@ extern "C" {
 #define RIFT_S_POSITION_FILTER_CONFIRM_FIXES 3
 //! Longest gap between consecutive candidate fixes of one confirmation.
 #define RIFT_S_POSITION_FILTER_CONFIRM_GAP_NS T_CONSTELLATION_TRACK_MAX_GAP_NS
+//! Fixes after which the covariance of a track describes how far it drifts while coasting.
+#define RIFT_S_POSITION_FILTER_SETTLED_FIXES 10
 //! IMU inputs retained for replaying after a delayed optical fix: 1 s at 500 Hz.
 #define RIFT_S_POSITION_FILTER_HISTORY 512
 
@@ -99,9 +101,9 @@ rift_s_position_filter_imu(struct rift_s_position_filter *f, timepoint_ns t, con
 
 /*!
  * Fuse an optical position at its capture time. @p variance is the per-axis measurement variance
- * in m^2. The first fix initializes the filter. An innovation beyond @p reset_distance_m, or any fix
- * while suspended, is a candidate: it re-initializes position and velocity (the Windows "6DoF reset")
- * only once RIFT_S_POSITION_FILTER_CONFIRM_FIXES consecutive candidates agree within
+ * in m^2. The first fix initializes the filter. An innovation beyond @p reset_distance_m that the
+ * uncertainty of a settled track coasting through an optical gap does not explain, or any fix while
+ * suspended, is a candidate: it re-initializes position and velocity (the Windows "6DoF reset") only once RIFT_S_POSITION_FILTER_CONFIRM_FIXES consecutive candidates agree within
  * @p reset_distance_m of each other; until then the estimate is kept and PENDING returned.
  */
 enum rift_s_position_fix_result
