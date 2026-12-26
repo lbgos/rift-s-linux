@@ -13,6 +13,7 @@
 #include <cmath>
 #include <limits>
 #include <numeric>
+#include <utility>
 #include <vector>
 
 namespace {
@@ -136,6 +137,8 @@ struct Candidate
 	//! World gravity in the model frame of the hypothesis as generated: the reference tilt.
 	V3 model_gravity;
 	double association_gap = std::numeric_limits<double>::infinity();
+	//! Rays of blobs that cover two LEDs at this pose: explained, but neither matched nor scored.
+	std::vector<std::pair<unsigned, unsigned>> merged;
 	std::array<unsigned, CONSTELLATION_CONSTRAINED_MAX_VIEWS> camera_visible{}, camera_candidates{},
 	    camera_inliers{};
 	Candidate(Pose pose, constellation_constrained_origin source, unsigned samples)
@@ -159,6 +162,19 @@ struct Context
 	bool heading_gated = false;
 	Q prior_rotation = Q::Identity();
 };
+
+bool
+is_merged(const Candidate &c, unsigned view, unsigned ray)
+{
+	return std::find(c.merged.begin(), c.merged.end(), std::make_pair(view, ray)) != c.merged.end();
+}
+
+//! Blobs the candidate accounts for, whether as one LED or as two merged ones.
+size_t
+explained(const Candidate &c)
+{
+	return c.matches.size() + c.merged.size();
+}
 
 bool
 outside_prior_gate(Context &ctx, const Candidate &c)
@@ -292,6 +308,8 @@ score(Context &ctx, Candidate &candidate)
 			candidate.visible++;
 			candidate.camera_visible[k]++;
 			for (unsigned b = 0; b < v.rays.size(); b++) {
+				if (is_merged(candidate, k, b))
+					continue;
 				double depth = x.dot(v.rays[b].u);
 				if (!(depth > 0))
 					continue;
@@ -538,11 +556,59 @@ refine(Context &ctx, Candidate &c)
 	return refine_with(ctx, c, false);
 }
 
+/* Two LEDs that project close together form one blob whose centroid lies between them. Matched to
+ * either LED it is several times the bearing noise off, and nearly as good a match for the other,
+ * so one such blob fails the fit or ambiguity test of an otherwise exact pose. Find matched blobs
+ * that a second visible LED, with no blob of its own, shares: the bounding box spans both
+ * predictions with room for their size, and the centroid lies on the line between them within
+ * the bearing noise. A wrong pose rarely meets both, so its bad matches still count against it. */
+std::vector<std::pair<unsigned, unsigned>>
+find_merged(Context &ctx, const Candidate &c)
+{
+	constexpr float min_led_px = 3;
+	std::vector<std::pair<unsigned, unsigned>> merged;
+	for (unsigned k = 0; k < ctx.views.size(); k++) {
+		const auto &v = ctx.views[k];
+		const Pose pc = compose(v.cam_world, c.p);
+		const double tolerance = 3 * ctx.cfg.bearing_noise_std_rad * v.input->calib->calib.fx;
+		auto predict = [&](unsigned led, Eigen::Vector2d &pixel) {
+			V3 x;
+			float px, py;
+			if (!visible(ctx, pc, led, x) ||
+			    !camera_model_project(v.input->calib, x.x(), x.y(), x.z(), &px, &py))
+				return false;
+			pixel = {px, py};
+			return true;
+		};
+		for (unsigned l = 0; l < ctx.model->num_leds; l++) {
+			Eigen::Vector2d hidden, shown;
+			if (std::any_of(c.matches.begin(), c.matches.end(),
+			                [&](const Match &m) { return m.view == k && m.led == l; }) ||
+			    !predict(l, hidden))
+				continue;
+			for (const auto &m : c.matches) {
+				if (m.view != k || !predict(m.led, shown))
+					continue;
+				const blob &b = v.input->observation->blobs[v.rays[m.ray].blob_index];
+				const Eigen::Vector2d centre(b.x, b.y), line = hidden - shown;
+				if (std::abs(line.x()) + min_led_px > b.width || std::abs(line.y()) + min_led_px > b.height)
+					continue;
+				const double along =
+				    std::clamp((centre - shown).dot(line) / std::max(line.squaredNorm(), 1e-9), 0.0, 1.0);
+				if ((shown + along * line - centre).norm() <= tolerance &&
+				    std::find(merged.begin(), merged.end(), std::make_pair(k, m.ray)) == merged.end())
+					merged.push_back({k, m.ray});
+			}
+		}
+	}
+	return merged;
+}
+
 bool
 better(const Candidate &a, const Candidate &b)
 {
-	if (a.matches.size() != b.matches.size())
-		return a.matches.size() > b.matches.size();
+	if (explained(a) != explained(b))
+		return explained(a) > explained(b);
 	if (a.cost != b.cost)
 		return a.cost < b.cost;
 	return a.sample_size < b.sample_size;
@@ -550,6 +616,18 @@ better(const Candidate &a, const Candidate &b)
 bool
 same_assignments(const Candidate &a, const Candidate &b)
 {
+	if (!a.merged.empty() || !b.merged.empty()) {
+		// A blob merged in one candidate carries no identity to compare.
+		auto agree = [](const Candidate &x, const Candidate &y) {
+			return std::all_of(x.matches.begin(), x.matches.end(), [&](const Match &m) {
+				return is_merged(y, m.view, m.ray) ||
+				       std::any_of(y.matches.begin(), y.matches.end(), [&](const Match &o) {
+					       return o.view == m.view && o.ray == m.ray && o.led == m.led;
+				       });
+			});
+		};
+		return agree(a, b) && agree(b, a);
+	}
 	if (a.matches.size() != b.matches.size())
 		return false;
 	for (unsigned i = 0; i < a.matches.size(); i++) {
@@ -621,7 +699,7 @@ unexplained(Context &ctx, const Candidate &c)
 			return d > 0 && x.squaredNorm() - d * d <= gate * gate;
 		};
 		for (unsigned b = 0; b < v.rays.size(); b++) {
-			if (matched[b])
+			if (matched[b] || is_merged(c, k, b))
 				continue;
 			const V3 &u = v.rays[b].u;
 			bool is_fragment = false;
@@ -659,6 +737,25 @@ fit_test(Context &ctx, const Candidate &c, double &chi_square, double &limit)
 	limit = dof * std::pow(1 - h + ctx.cfg.cold_fit_quantile_z * std::sqrt(h), 3);
 }
 
+/* Refit without merged blobs. The remaining observations must meet the acceptance counts and fit
+ * well inside the limit: the other hand's mirrored ring often passes the plain limit once its
+ * worst matches are gone, while the right one then fits at the bearing noise. */
+void
+drop_merged(Context &ctx, Candidate &c, unsigned minimum_inliers, unsigned minimum_distinct)
+{
+	constexpr double limit_share = 0.5;
+	Candidate trial = c;
+	trial.merged = find_merged(ctx, c);
+	if (trial.merged.empty() || !score(ctx, trial) || trial.matches.size() < minimum_inliers ||
+	    trial.distinct < minimum_distinct || !refine(ctx, trial))
+		return;
+	double chi_square, limit;
+	fit_test(ctx, trial, chi_square, limit);
+	if (ctx.cfg.bearing_noise_std_rad > 0 && chi_square > limit_share * limit)
+		return;
+	c = std::move(trial);
+}
+
 bool
 finish(Context &ctx, std::vector<Candidate> &candidates)
 {
@@ -667,12 +764,16 @@ finish(Context &ctx, std::vector<Candidate> &candidates)
 		                                           : CONSTELLATION_CONSTRAINED_NO_PAIR;
 		return false;
 	}
+	unsigned minimum_inliers = ctx.cold ? ctx.cfg.minimum_cold_inliers : ctx.cfg.minimum_tracking_inliers;
+	unsigned minimum_distinct =
+	    ctx.cold ? ctx.cfg.minimum_cold_distinct_leds : ctx.cfg.minimum_tracking_distinct_leds;
 	std::vector<Candidate> fitted;
 	bool refined = false;
 	for (auto &c : candidates) {
 		if (!refine(ctx, c))
 			continue;
 		refined = true;
+		drop_merged(ctx, c, minimum_inliers, minimum_distinct);
 		if (!outside_prior_gate(ctx, c))
 			retain(fitted, std::move(c));
 	}
@@ -689,9 +790,6 @@ finish(Context &ctx, std::vector<Candidate> &candidates)
 		fit_test(ctx, best, ctx.stats.fit_chi_square, ctx.stats.fit_chi_square_limit);
 		fit_rejected = ctx.stats.fit_chi_square > ctx.stats.fit_chi_square_limit;
 	}
-	unsigned minimum_inliers = ctx.cold ? ctx.cfg.minimum_cold_inliers : ctx.cfg.minimum_tracking_inliers;
-	unsigned minimum_distinct =
-	    ctx.cold ? ctx.cfg.minimum_cold_distinct_leds : ctx.cfg.minimum_tracking_distinct_leds;
 	bool cold_count = best.matches.size() < minimum_inliers || best.distinct < minimum_distinct;
 	bool cold_rejected = fit_rejected || ctx.stats.unexplained_blobs > ctx.cfg.maximum_cold_unexplained_blobs;
 	ctx.stats.P_world_model = pose(best.p.q, best.p.t);
@@ -699,6 +797,7 @@ finish(Context &ctx, std::vector<Candidate> &candidates)
 	ctx.stats.cost_m = best.cost;
 	ctx.stats.inliers = best.matches.size();
 	ctx.stats.distinct_leds = best.distinct;
+	ctx.stats.merged_blobs = best.merged.size();
 	ctx.stats.candidate_observations = best.candidates;
 	ctx.stats.projected_visible_leds = best.visible;
 	ctx.stats.information_rank = best.rank;
@@ -755,7 +854,7 @@ finish(Context &ctx, std::vector<Candidate> &candidates)
 		 * penalties. */
 		bool covers = true;
 		for (const auto &b : best.matches) {
-			bool found = false;
+			bool found = is_merged(other, b.view, b.ray);
 			for (const auto &o : other.matches)
 				if (b.view == o.view && b.ray == o.ray) {
 					found = true;
@@ -771,6 +870,8 @@ finish(Context &ctx, std::vector<Candidate> &candidates)
 		double best_sse = 0, other_sse = 0;
 		for (const auto &b : best.matches) {
 			best_sse += b.squared;
+			if (is_merged(other, b.view, b.ray))
+				other_sse += b.squared;
 			for (const auto &o : other.matches)
 				if (b.view == o.view && b.ray == o.ray) {
 					other_sse += o.squared;

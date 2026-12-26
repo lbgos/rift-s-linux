@@ -140,6 +140,8 @@ struct constellation_constrained_result
 	unsigned candidate_observations;
 	unsigned inliers;
 	unsigned distinct_leds;
+	//! Blobs that cover two LEDs of the selected hypothesis, left out of its fit and its inliers.
+	unsigned merged_blobs;
 	unsigned projected_visible_leds;
 	unsigned unexplained_blobs;
 	//! Chi-square of angular residuals and its threshold for the selected hypothesis.

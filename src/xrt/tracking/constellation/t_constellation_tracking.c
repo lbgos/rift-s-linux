@@ -496,11 +496,11 @@ log_rejected_hypothesis(struct t_constellation_tracker *ct,
 	format_camera_inliers(ct, r, per_camera, sizeof(per_camera));
 	CT_DEBUG(ct,
 	         "Tracking reject device=%s capture=%" PRIu64
-	         " stage=%s reason=%s hypothesis=%s head=%.3f,%.3f,%.3f inliers=%u distinct=%u"
+	         " stage=%s reason=%s hypothesis=%s head=%.3f,%.3f,%.3f inliers=%u distinct=%u merged=%u"
 	         " camera_inliers=%s unexplained=%u fit_chi2=%.1f/%.1f tilt_correction_deg=%.1f",
 	         device->alias, sample->timestamp, stage, rejection, constellation_constrained_origin_name(r->origin),
-	         head.x, head.y, head.z, r->inliers, r->distinct_leds, per_camera, r->unexplained_blobs,
-	         r->fit_chi_square, r->fit_chi_square_limit, RAD_TO_DEG(r->tilt_correction_rad));
+	         head.x, head.y, head.z, r->inliers, r->distinct_leds, r->merged_blobs, per_camera,
+	         r->unexplained_blobs, r->fit_chi_square, r->fit_chi_square_limit, RAD_TO_DEG(r->tilt_correction_rad));
 }
 
 /* Per-exposure detail at TRACE: one line per attempt and one per camera. */
@@ -1015,12 +1015,13 @@ submit_joint_pose(struct t_constellation_tracker *ct,
 		CT_DEBUG(ct,
 		         "Tracking pose device=%s capture=%" PRIu64
 		         " position=%.3f,%.3f,%.3f head=%.3f,%.3f,%.3f hypothesis=%s inliers=%u"
-		         " distinct=%u camera_inliers=%s tilt_correction_deg=%.1f reprojection_rms_px=%.4f"
+		         " distinct=%u merged=%u camera_inliers=%s tilt_correction_deg=%.1f reprojection_rms_px=%.4f"
 		         " reprojection_max_px=%.4f fit_chi2=%.3f/%.3f cost_m=%.6f",
 		         device->alias, sample->timestamp, P_xrworld_device.position.x, P_xrworld_device.position.y,
 		         P_xrworld_device.position.z, head.x, head.y, head.z,
-		         constellation_constrained_origin_name(r->origin), r->inliers, r->distinct_leds, per_camera,
-		         RAD_TO_DEG(r->tilt_correction_rad), projected ? sqrt(pixel_error_squared / projected) : NAN,
+		         constellation_constrained_origin_name(r->origin), r->inliers, r->distinct_leds, r->merged_blobs,
+		         per_camera, RAD_TO_DEG(r->tilt_correction_rad),
+		         projected ? sqrt(pixel_error_squared / projected) : NAN,
 		         projected ? maximum_pixel_error : NAN, r->fit_chi_square, r->fit_chi_square_limit, r->cost_m);
 	}
 	constellation_tracked_device_connection_notify_brightness_update(device->connection, brightness / r->inliers);

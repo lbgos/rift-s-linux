@@ -1757,6 +1757,89 @@ TEST_CASE("Tilt adjustment recovers acquisitions lost to IMU tilt error without 
 	CHECK(exact.accepted + 6 >= exact_fixed.accepted);
 }
 
+TEST_CASE("A blob that covers two LEDs neither rejects nor shifts the pose")
+{
+	// Close to the headset neighbouring LEDs run together: one blob, centred between them.
+	constexpr float merge_px = 8, half_box = 4;
+	std::mt19937 rng(0x3e56);
+	Uniform<float> unit{-1, 1}, positive{0, 1};
+	Normal<float> noise{0, 0.2f};
+	auto leds = rift_s_ring_leds;
+	t_constellation_led_model model{};
+	model.id = 3;
+	model.leds = leds.data();
+	model.num_leds = leds.size();
+	Rig rig(2);
+	constellation_constrained_config config;
+	constellation_constrained_default_config(&config);
+	config.time_budget_us = 200000;
+	unsigned trials = 0, accepted = 0, left_out = 0;
+	double worst_m = 0;
+	while (trials < 100) {
+		xrt_pose truth = XRT_POSE_IDENTITY;
+		xrt_vec3 axis = {unit(rng), unit(rng), unit(rng)};
+		truth.orientation = rotation(3.14159f * positive(rng), axis);
+		truth.position = {0.05f * unit(rng), 0.05f * unit(rng), 0.32f};
+		rig.clear();
+		bool enough = true;
+		unsigned merged = 0;
+		for (unsigned k = 0; k < 2; k++) {
+			struct Spot
+			{
+				float x, y;
+				bool taken;
+			};
+			std::vector<Spot> spots;
+			for (const auto &led : leds) {
+				float x, y;
+				if (rig.project(k, truth, led, x, y, std::cos(70 * M_PI / 180)))
+					spots.push_back({x, y, false});
+			}
+			enough &= spots.size() >= 6;
+			for (size_t i = 0; i < spots.size(); i++) {
+				if (spots[i].taken)
+					continue;
+				float left = spots[i].x, right = left, top = spots[i].y, bottom = top;
+				for (size_t j = i + 1; j < spots.size(); j++) {
+					if (spots[j].taken ||
+					    std::hypot(spots[j].x - spots[i].x, spots[j].y - spots[i].y) > merge_px)
+						continue;
+					spots[j].taken = true;
+					merged++;
+					left = std::min(left, spots[j].x);
+					right = std::max(right, spots[j].x);
+					top = std::min(top, spots[j].y);
+					bottom = std::max(bottom, spots[j].y);
+					break;
+				}
+				float dx = noise(rng), dy = noise(rng);
+				rig.add_blob(k, (left + right) / 2 + dx, (top + bottom) / 2 + dy);
+				blob &b = rig.observations[k].blobs[rig.observations[k].num_blobs - 1];
+				b.left = uint16_t(std::max(0.0f, left - half_box));
+				b.top = uint16_t(std::max(0.0f, top - half_box));
+				b.width = uint16_t(right - left + 2 * half_box);
+				b.height = uint16_t(bottom - top + 2 * half_box);
+			}
+		}
+		if (!enough || merged == 0)
+			continue;
+		trials++;
+		xrt_pose prior = world_tilt_prior(truth.orientation, 0.03 * unit(rng), 0.015, rng);
+		prior.position = {truth.position.x + 0.02f, truth.position.y, truth.position.z - 0.01f};
+		constellation_constrained_result result;
+		if (!constellation_constrained_search(&model, rig.views.data(), 2, &prior, true, true, &config, &result))
+			continue;
+		accepted++;
+		left_out += result.merged_blobs > 0;
+		worst_m = std::max(worst_m, distance(result.P_world_model.position, truth.position));
+	}
+	std::printf("merged-blobs: trials=%u accepted=%u left_out=%u worst_m=%.4f\n", trials, accepted, left_out,
+	            worst_m);
+	CHECK(accepted >= 80);
+	CHECK(left_out >= 70);
+	CHECK(worst_m < 0.015);
+}
+
 TEST_CASE("Head-relative positions ignore head pitch and roll but follow its heading")
 {
 	xrt_pose head = XRT_POSE_IDENTITY;
