@@ -27,6 +27,25 @@ pose_is_finite(const struct xrt_pose *p)
 	       isfinite(p->orientation.w);
 }
 
+//! Cosine of the angle between the gravity directions, both in the body frame.
+static float
+tilt_cos(const struct xrt_quat *a, const struct xrt_quat *b)
+{
+	struct xrt_vec3 up = {0, 1, 0}, up_a, up_b;
+	struct xrt_quat inverse;
+	math_quat_invert(a, &inverse);
+	math_quat_rotate_vec3(&inverse, &up, &up_a);
+	math_quat_invert(b, &inverse);
+	math_quat_rotate_vec3(&inverse, &up, &up_b);
+	return m_vec3_dot(up_a, up_b);
+}
+
+float
+rift_s_slam_guard_tilt_deg(const struct xrt_quat *a, const struct xrt_quat *b)
+{
+	return (float)RAD_TO_DEG(acosf(fmaxf(-1.0f, fminf(1.0f, tilt_cos(a, b)))));
+}
+
 bool
 rift_s_slam_guard_pose_usable(const struct xrt_pose *p, const struct xrt_quat *fusion)
 {
@@ -35,13 +54,7 @@ rift_s_slam_guard_pose_usable(const struct xrt_pose *p, const struct xrt_quat *f
 	             p->orientation.z * p->orientation.z + p->orientation.w * p->orientation.w;
 	if (!(norm > 0.9f && norm < 1.1f)) return false;
 	// Compare gravity in the body frame: world yaw is arbitrary, physical head tilt is not.
-	struct xrt_vec3 up = {0, 1, 0}, slam_up, imu_up;
-	struct xrt_quat inverse;
-	math_quat_invert(&p->orientation, &inverse);
-	math_quat_rotate_vec3(&inverse, &up, &slam_up);
-	math_quat_invert(fusion, &inverse);
-	math_quat_rotate_vec3(&inverse, &up, &imu_up);
-	return m_vec3_dot(slam_up, imu_up) >= 0.70710678f;
+	return tilt_cos(&p->orientation, fusion) >= 0.70710678f;
 }
 
 void

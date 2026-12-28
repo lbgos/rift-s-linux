@@ -98,10 +98,11 @@ slam_health_log_locked(struct rift_s_tracker *t, timepoint_ns now_ns)
 	}
 	RIFT_S_WARN("Head tracking health over %.0f s: camera_hz=%.1f max_camera_gap_ms=%.1f slam_hz=%.1f "
 	            "max_sample_age_ms=%.1f features %s held_s=%.1f feature_losses=%u slam_restarts=%u "
-	            "max_head_speed_dps=%.0f pose_snaps=%u max_snap_deg=%.2f max_snap_mm=%.1f guard=%d",
+	            "max_head_speed_dps=%.0f pose_snaps=%u max_snap_deg=%.2f max_snap_mm=%.1f max_tilt_deg=%.1f guard=%d",
 	            seconds, h->frames / seconds, h->max_frame_gap_ns / 1e6, h->poses / seconds,
 	            h->max_sample_age_ms, features, h->held_ns / 1e9, h->feature_losses, h->restarts,
-	            h->max_head_speed_dps, h->snaps, h->max_snap_deg, h->max_snap_mm, t->slam_guard.state);
+	            h->max_head_speed_dps, h->snaps, h->max_snap_deg, h->max_snap_mm, h->max_tilt_deg,
+	            t->slam_guard.state);
 	slam_health_reset_locked(t, now_ns);
 }
 
@@ -1469,6 +1470,8 @@ rift_s_tracker_get_tracked_pose(struct rift_s_tracker *t,
 				h->poses++;
 				h->last_sample_ts = sample_ts;
 				h->max_sample_age_ms = fmax(h->max_sample_age_ms, (pose_log_now - sample_ts) / 1e6);
+				h->max_tilt_deg = fmaxf(h->max_tilt_deg, rift_s_slam_guard_tilt_deg(
+				                                             &slam_relation.pose.orientation, &sample_fusion));
 			}
 			if (features_known && features.timestamp != h->last_feature_ts) {
 				h->last_feature_ts = features.timestamp;

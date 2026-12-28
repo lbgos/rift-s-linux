@@ -110,6 +110,10 @@ enum rift_s_slam_guard_reason
 	RIFT_S_SLAM_GUARD_RELOCALIZING,
 };
 
+//! Angle between the gravity directions of two orientations of the same body; yaw does not count.
+float
+rift_s_slam_guard_tilt_deg(const struct xrt_quat *a, const struct xrt_quat *b);
+
 //! Finite, unit-length orientation whose gravity direction agrees with capture-time IMU fusion.
 bool
 rift_s_slam_guard_pose_usable(const struct xrt_pose *pose, const struct xrt_quat *fusion);

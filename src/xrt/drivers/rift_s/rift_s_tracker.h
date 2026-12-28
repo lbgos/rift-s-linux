@@ -84,6 +84,8 @@ struct rift_s_slam_health
 	timepoint_ns last_pose_ns;
 	float max_snap_deg;
 	float max_snap_mm;
+	//! Largest angle between SLAM's and the IMU's gravity direction.
+	float max_tilt_deg;
 	uint32_t snaps;
 };
 

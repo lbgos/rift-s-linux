@@ -372,6 +372,23 @@ TEST_CASE("Source guard ignores duplicate and historical timestamps")
 	CHECK(dist(out.position, before.good.position) < 1e-6);
 }
 
+TEST_CASE("Tilt between SLAM and the IMU ignores heading and head pose")
+{
+	const xrt_vec3 roll_axis = {0, 0, 1};
+	xrt_quat head, roll, tilted;
+	math_quat_from_angle_vector(DEG_TO_RAD(50.f), &roll_axis, &head);
+	const xrt_quat yaw = yaw_quat(DEG_TO_RAD(120.f));
+	xrt_quat turned;
+	math_quat_rotate(&yaw, &head, &turned);
+	CHECK(rift_s_slam_guard_tilt_deg(&turned, &head) == Catch::Approx(0.f).margin(0.1f));
+	for (float deg : {10.f, 44.f, 90.f, 180.f}) {
+		math_quat_from_angle_vector(DEG_TO_RAD(deg), &roll_axis, &roll);
+		math_quat_rotate(&roll, &head, &tilted);
+		math_quat_rotate(&yaw, &tilted, &tilted);
+		CHECK(rift_s_slam_guard_tilt_deg(&tilted, &head) == Catch::Approx(deg).margin(0.1f));
+	}
+}
+
 TEST_CASE("SLAM cannot publish invalid quaternions or a gravity flip")
 {
 	for (auto q : {xrt_quat{0, 0, 0, 0}, xrt_quat{1, 0, 0, 0}, xrt_quat{0, 0, 0, 2}}) {
